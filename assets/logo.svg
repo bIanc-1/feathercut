@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="FeatherCut">
+  <defs>
+    <!-- Slim, long feather pointing up: softly pointed tip, vane and tapered quill. -->
+    <path id="vane" d="M288 28C297 29 303 37 306 46C331 106 340 170 331 228C322 286 299 327 263 360C235 342 212 314 200 276C186 222 192 152 225 96C241 68 263 36 288 28Z"/>
+    <path id="quill" d="M243 338L277 347C274 400 260 448 232 486C243 442 251 398 252 352Z"/>
+
+    <!-- Whole feather silhouette, used to confine the accent cut to the feather. -->
+    <clipPath id="featherClip">
+      <use href="#vane"/>
+      <use href="#quill"/>
+    </clipPath>
+
+    <!-- The diagonal cut: a straight band through the middle of the feather. -->
+    <clipPath id="cutUpper">
+      <rect x="-600" y="-800" width="1400" height="785" transform="translate(258 236) rotate(12)"/>
+    </clipPath>
+    <clipPath id="cutLower">
+      <rect x="-600" y="15" width="1400" height="800" transform="translate(258 236) rotate(12)"/>
+    </clipPath>
+  </defs>
+
+  <!-- Dark rounded-square background -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#121A24"/>
+
+  <!-- Feather tilted up-right -->
+  <g transform="translate(-5 -8) rotate(38 256 256)">
+    <!-- Accent cut edge showing in the gap -->
+    <g clip-path="url(#featherClip)">
+      <rect x="-600" y="-15" width="1400" height="30" transform="translate(258 236) rotate(12)" fill="#FF6B47"/>
+    </g>
+
+    <!-- Upper half, slid slightly along the cut -->
+    <g transform="translate(11 2.3)">
+      <g clip-path="url(#cutUpper)">
+        <g fill="#F4F1E8">
+          <use href="#vane"/>
+          <use href="#quill"/>
+        </g>
+        <!-- Negative-space rachis (shaft) in the background color -->
+        <path d="M261 346C263 292 268 228 271 170C273 130 280 88 289 58" fill="none" stroke="#121A24" stroke-width="14" stroke-linecap="round"/>
+        <!-- V-shaped barb notches: two on the right edge, one on the left edge -->
+        <path fill="#121A24" d="M331.3 112L337.6 154L295.5 164.5Z"/>
+        <path fill="#121A24" d="M203.5 132L192.2 175L238.5 186.3Z"/>
+      </g>
+    </g>
+
+    <!-- Lower half, slid the opposite way along the cut -->
+    <g transform="translate(-11 -2.3)">
+      <g clip-path="url(#cutLower)">
+        <g fill="#F4F1E8">
+          <use href="#vane"/>
+          <use href="#quill"/>
+        </g>
+        <path d="M261 346C263 292 268 228 271 170C273 130 280 88 289 58" fill="none" stroke="#121A24" stroke-width="14" stroke-linecap="round"/>
+        <path fill="#121A24" d="M317.1 292L297.4 326L276.9 331.8Z"/>
+      </g>
+    </g>
+  </g>
+</svg>

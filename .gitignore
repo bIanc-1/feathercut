@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Bundled FFmpeg sidecars (fetch with scripts/fetch-ffmpeg.ps1)
+src-tauri/binaries/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+*.bak
+Thumbs.db
+Desktop.ini
+.DS_Store
