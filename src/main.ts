@@ -73,6 +73,7 @@ const outHeight = byId<HTMLInputElement>("out-height");
 const aspectLock = byId<HTMLButtonElement>("aspect-lock");
 const presetButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".chip[data-preset]"));
 const resizeReset = byId<HTMLButtonElement>("resize-reset");
+const codecSelect = byId<HTMLSelectElement>("codec");
 const audioToggle = byId<HTMLButtonElement>("audio-toggle");
 const audioLabel = byId<HTMLSpanElement>("audio-label");
 const copyHint = byId<HTMLSpanElement>("copy-hint");
@@ -395,6 +396,7 @@ function resetToEmpty(): void {
   state.crop = { x: 0, y: 0, w: 1, h: 1 };
   state.aspect = null;
   state.resize = { width: 0, height: 0, explicit: false, locked: true };
+  state.codec = null;
   state.audio = true;
   state.preciseCut = false;
   detachVideo();
@@ -592,6 +594,9 @@ function render(): void {
   aspectLock.classList.toggle("locked", state.resize.locked);
   aspectLock.setAttribute("aria-pressed", String(state.resize.locked));
 
+  codecSelect.disabled = controlsDisabled;
+  codecSelect.value = state.codec ?? "";
+
   const hasAudio = !!media?.hasAudio;
   audioToggle.disabled = controlsDisabled || !hasAudio;
   audioToggle.classList.toggle("off", !state.audio);
@@ -655,7 +660,8 @@ async function handleExport(): Promise<void> {
 
   let outputPath: string | null = null;
   try {
-    outputPath = await chooseOutputPath(media);
+    const outputCodec = state.codec ?? (exportHint(state) === "copy" ? media.videoCodec : "h264");
+    outputPath = await chooseOutputPath(media, outputCodec);
   } catch (error) {
     showToast(`${strings.errorSaveDialog} ${errorMessage(error)}`, "error");
     return;
@@ -694,6 +700,8 @@ async function handleExport(): Promise<void> {
     const raw = errorMessage(error);
     if (raw.includes("same_as_source")) {
       failure = strings.errorSameFile;
+    } else if (raw.includes("av1_mov")) {
+      failure = strings.av1MovError;
     } else if (raw.includes("invalid_trim")) {
       failure = strings.errorInvalidTrim;
     } else {
@@ -781,6 +789,12 @@ function setupControls(): void {
   aspectLock.addEventListener("click", () => {
     if (!state.media || state.busy || state.exporting) return;
     state.resize.locked = !state.resize.locked;
+    render();
+  });
+
+  codecSelect.addEventListener("change", () => {
+    const codec = codecSelect.value;
+    state.codec = codec === "h264" || codec === "hevc" || codec === "av1" ? codec : null;
     render();
   });
 

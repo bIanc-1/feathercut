@@ -44,9 +44,16 @@ describe("buildExportRequest", () => {
       end: 8.9,
       crop: null,
       resize: null,
+      codec: null,
       audio: true,
       preciseCut: false,
     });
+  });
+
+  it.each(["h264", "hevc", "av1"] as const)("passes the selected %s codec to the backend", (codec) => {
+    load();
+    state.codec = codec;
+    expect(buildExportRequest(state, "out.mp4").codec).toBe(codec);
   });
 
   it("keeps precise cut only when no geometry change forces a re-encode", () => {

@@ -155,6 +155,16 @@ describe("crop and output sizing", () => {
     expect(outputDimensions(state)).toEqual({ width: 1920, height: 1080 });
   });
 
+  it("only forces encoding for a different codec and resets on load", () => {
+    load();
+    state.codec = "h264";
+    expect(exportHint(state)).toBe("copy");
+    state.codec = "hevc";
+    expect(exportHint(state)).toBe("reencode");
+    load();
+    expect(state.codec).toBeNull();
+  });
+
   it("explains which export mode will be used", () => {
     load();
     expect(exportHint(state)).toBe("copy");

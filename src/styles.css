@@ -55,7 +55,8 @@ button {
   cursor: pointer;
 }
 
-button:disabled {
+button:disabled,
+#codec:disabled {
   cursor: not-allowed;
   opacity: 0.42;
 }
@@ -673,7 +674,7 @@ input {
 .controls {
   flex: none;
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.08fr) auto minmax(190px, auto);
+  grid-template-columns: minmax(0, 1.3fr) minmax(198px, 1.08fr) auto auto 190px;
   gap: 14px;
   align-items: stretch;
   padding: 11px 16px 12px;
@@ -899,6 +900,19 @@ input {
 
 .ghost-chip {
   background: transparent;
+}
+
+#codec {
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--input);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
 }
 
 .control-group.narrow {
@@ -1168,7 +1182,7 @@ input {
     gap: 10px;
     padding-left: 12px;
     padding-right: 12px;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto minmax(176px, auto);
+    grid-template-columns: minmax(0, 1.25fr) minmax(184px, 1fr) auto auto 176px;
   }
 
   .size-inputs input {

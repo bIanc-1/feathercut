@@ -2,7 +2,8 @@ mod export;
 mod ffmpeg;
 mod media;
 
-use ffmpeg::EncoderKind;
+use ffmpeg::{EncoderKind, VideoCodec};
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -13,7 +14,7 @@ use tauri_plugin_shell::process::CommandChild;
 pub struct AppState {
     pub temp_dir: PathBuf,
     pub active_child: Mutex<Option<CommandChild>>,
-    pub encoder: Mutex<Option<EncoderKind>>,
+    pub encoders: Mutex<HashMap<VideoCodec, EncoderKind>>,
     pub canceled: AtomicBool,
 }
 
@@ -24,7 +25,7 @@ impl AppState {
         Self {
             temp_dir,
             active_child: Mutex::new(None),
-            encoder: Mutex::new(None),
+            encoders: Mutex::new(HashMap::new()),
             canceled: AtomicBool::new(false),
         }
     }

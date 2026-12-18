@@ -25,7 +25,8 @@
 - **Crop:** Drag or resize the crop box with 8 handles, or pick a 16:9, 9:16, 1:1, or 4:5 ratio. Live output size is shown as you edit.
 - **Resize:** Set width and height manually with an optional aspect-ratio lock, or use 1080p, 720p, 480p, and Original presets.
 - **Audio:** Mute the preview or remove the audio track completely from the exported file.
-- **Export:** Choose the save location, watch live progress, and cancel anytime. Hardware encoding is tested automatically with a fallback to libx264, and the source file is never overwritten.
+- **Codec:** Choose H.264, HEVC, or AV1. Auto keeps the source codec for stream copies and uses H.264 when re-encoding. Changing codecs always re-encodes. AV1 exports support MP4 and MKV.
+- **Export:** Choose the save location, watch live progress, and cancel anytime. FeatherCut tests hardware support for each codec and falls back to libx264, libx265, or libaom-av1. The source file is never overwritten.
 
 ## Installation
 
@@ -38,7 +39,7 @@
 
 1. Drop a video onto the window or click **Drop a video here** to browse.
 2. Use the timeline handles to trim, and the **I** / **O** keys to set the trim start and end at the playhead.
-3. Adjust **Crop ratio**, **Resize**, and **Audio** as needed. The hint shows whether the export will copy the stream or re-encode.
+3. Adjust **Crop ratio**, **Resize**, **Codec**, and **Audio** as needed. The hint shows whether the export will copy the stream or re-encode.
 4. Click **Export**, choose where to save, and wait for the progress panel to finish.
 
 | Key | Action |

@@ -1,6 +1,6 @@
 use crate::ffmpeg::{
     build_encoder_test_args, build_export_plan, will_reencode, EncoderKind, ExportMeta,
-    ExportProgress, ExportRequest, ExportResult,
+    ExportProgress, ExportRequest, ExportResult, VideoCodec,
 };
 use crate::media::probe_media;
 use crate::AppState;
@@ -99,11 +99,16 @@ pub fn cleanup_temp(state: State<'_, AppState>) {
     state.cleanup();
 }
 
-async fn test_encoder(app: &AppHandle, state: &AppState, encoder: EncoderKind) -> bool {
+async fn test_encoder(
+    app: &AppHandle,
+    state: &AppState,
+    codec: VideoCodec,
+    encoder: EncoderKind,
+) -> bool {
     let Ok(command) = app.shell().sidecar("ffmpeg") else {
         return false;
     };
-    let Ok((mut rx, child)) = command.args(build_encoder_test_args(encoder)).spawn() else {
+    let Ok((mut rx, child)) = command.args(build_encoder_test_args(codec, encoder)).spawn() else {
         return false;
     };
     match state.active_child.lock() {
@@ -135,33 +140,37 @@ async fn test_encoder(app: &AppHandle, state: &AppState, encoder: EncoderKind) -
 }
 
 /// Hardware encoders are only selected when a real test encode exits with 0.
-async fn get_encoder(app: &AppHandle, state: &AppState) -> Result<EncoderKind, String> {
-    if let Ok(guard) = state.encoder.lock() {
-        if let Some(kind) = *guard {
+async fn get_encoder(
+    app: &AppHandle,
+    state: &AppState,
+    codec: VideoCodec,
+) -> Result<EncoderKind, String> {
+    if let Ok(guard) = state.encoders.lock() {
+        if let Some(&kind) = guard.get(&codec) {
             return Ok(kind);
         }
     }
 
+    emit_progress(app, 0.0, "encoder");
+    let mut encoder = EncoderKind::Software;
     for candidate in EncoderKind::HARDWARE_CANDIDATES {
         if state.canceled.load(Ordering::SeqCst) {
             return Err(CANCELED.into());
         }
-        let works = test_encoder(app, state, candidate).await;
+        let works = test_encoder(app, state, codec, candidate).await;
         if state.canceled.load(Ordering::SeqCst) {
             return Err(CANCELED.into());
         }
         if works {
-            if let Ok(mut guard) = state.encoder.lock() {
-                *guard = Some(candidate);
-            }
-            return Ok(candidate);
+            encoder = candidate;
+            break;
         }
     }
 
-    if let Ok(mut guard) = state.encoder.lock() {
-        *guard = Some(EncoderKind::X264);
+    if let Ok(mut guard) = state.encoders.lock() {
+        guard.insert(codec, encoder);
     }
-    Ok(EncoderKind::X264)
+    Ok(encoder)
 }
 
 fn append_tail(buffer: &mut Vec<u8>, bytes: &[u8]) {
@@ -208,17 +217,16 @@ pub async fn export_video(app: AppHandle, request: ExportRequest) -> Result<Expo
         return Ok(canceled_result(&request.output_path));
     }
 
-    let encoder = if will_reencode(&request, media.duration) {
-        let cached = state
-            .encoder
-            .lock()
-            .ok()
-            .and_then(|guard| *guard)
-            .is_some();
-        if !cached {
-            emit_progress(&app, 0.0, "encoder");
-        }
-        match get_encoder(&app, &state).await {
+    let meta = ExportMeta {
+        video_codec: &media.video_codec,
+        has_audio: media.has_audio,
+        duration: media.duration,
+        display_width: media.display_width,
+        display_height: media.display_height,
+    };
+    let encoder = if will_reencode(&request, &meta) {
+        let codec = request.codec.unwrap_or(VideoCodec::H264);
+        match get_encoder(&app, &state, codec).await {
             Ok(kind) => kind,
             Err(e) if e == CANCELED => {
                 return Ok(canceled_result(&request.output_path));
@@ -226,19 +234,13 @@ pub async fn export_video(app: AppHandle, request: ExportRequest) -> Result<Expo
             Err(e) => return Err(e),
         }
     } else {
-        EncoderKind::X264
+        EncoderKind::Software
     };
 
     if state.canceled.load(Ordering::SeqCst) {
         return Ok(canceled_result(&request.output_path));
     }
 
-    let meta = ExportMeta {
-        has_audio: media.has_audio,
-        duration: media.duration,
-        display_width: media.display_width,
-        display_height: media.display_height,
-    };
     let plan = build_export_plan(&request, &meta, encoder)?;
 
     let sidecar = app

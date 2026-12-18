@@ -33,6 +33,8 @@ interface ResizeState {
   locked: boolean;
 }
 
+export type VideoCodec = "h264" | "hevc" | "av1";
+
 export interface AppState {
   media: MediaInfo | null;
   previewPath: string | null;
@@ -44,6 +46,7 @@ export interface AppState {
   crop: NormRect;
   aspect: number | null;
   resize: ResizeState;
+  codec: VideoCodec | null;
   audio: boolean;
   preciseCut: boolean;
   busy: boolean;
@@ -63,6 +66,7 @@ export const state: AppState = {
   crop: { x: 0, y: 0, w: 1, h: 1 },
   aspect: null,
   resize: { width: 0, height: 0, explicit: false, locked: true },
+  codec: null,
   audio: true,
   preciseCut: false,
   busy: false,
@@ -89,6 +93,7 @@ export function loadMediaIntoState(
     explicit: false,
     locked: true,
   };
+  state.codec = null;
   state.audio = media.hasAudio;
   state.preciseCut = false;
   state.busy = false;
@@ -204,6 +209,7 @@ type ExportHint = "copy" | "precise" | "reencode";
 
 /** Explains how the next export will be produced. */
 export function exportHint(s: AppState): ExportHint {
+  if (s.codec && s.codec !== s.media?.videoCodec) return "reencode";
   if (cropApplied(s) || resizeApplied(s)) return "reencode";
   if (s.preciseCut) return "precise";
   return "copy";

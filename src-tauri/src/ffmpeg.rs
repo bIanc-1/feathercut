@@ -26,6 +26,7 @@ pub struct ExportRequest {
     pub end: f64,
     pub crop: Option<CropRect>,
     pub resize: Option<ResizeSpec>,
+    pub codec: Option<VideoCodec>,
     pub audio: bool,
     pub precise_cut: bool,
 }
@@ -46,11 +47,30 @@ pub struct ExportProgress {
 
 /// Facts about the probed source that influence the command line.
 #[derive(Debug, Clone, Copy)]
-pub struct ExportMeta {
+pub struct ExportMeta<'a> {
+    pub video_codec: &'a str,
     pub has_audio: bool,
     pub duration: f64,
     pub display_width: u32,
     pub display_height: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoCodec {
+    H264,
+    Hevc,
+    Av1,
+}
+
+impl VideoCodec {
+    fn name(self) -> &'static str {
+        match self {
+            Self::H264 => "h264",
+            Self::Hevc => "hevc",
+            Self::Av1 => "av1",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +78,7 @@ pub enum EncoderKind {
     Nvenc,
     Qsv,
     Amf,
-    X264,
+    Software,
 }
 
 impl EncoderKind {
@@ -67,15 +87,6 @@ impl EncoderKind {
         EncoderKind::Qsv,
         EncoderKind::Amf,
     ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            EncoderKind::Nvenc => "h264_nvenc",
-            EncoderKind::Qsv => "h264_qsv",
-            EncoderKind::Amf => "h264_amf",
-            EncoderKind::X264 => "libx264",
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -130,7 +141,14 @@ fn sanitize_crop(crop: &CropRect, frame_w: u32, frame_h: u32) -> CropRect {
 }
 
 /// True when the export needs a full re-encode.
-pub fn will_reencode(request: &ExportRequest, media_duration: f64) -> bool {
+pub fn will_reencode(request: &ExportRequest, meta: &ExportMeta) -> bool {
+    if request
+        .codec
+        .is_some_and(|codec| codec.name() != meta.video_codec)
+    {
+        return true;
+    }
+    let media_duration = meta.duration;
     if request.crop.is_some() || request.resize.is_some() {
         return true;
     }
@@ -142,11 +160,24 @@ pub fn will_reencode(request: &ExportRequest, media_duration: f64) -> bool {
     start > 0.0005 || end < media_duration - 0.001
 }
 
-fn push_encoder_args(args: &mut Vec<String>, encoder: EncoderKind) {
+fn push_encoder_args(args: &mut Vec<String>, codec: VideoCodec, encoder: EncoderKind) {
     args.push("-c:v".into());
-    args.push(encoder.as_str().into());
+    let name = codec.name();
+    args.push(match encoder {
+        EncoderKind::Nvenc => format!("{name}_nvenc"),
+        EncoderKind::Qsv => format!("{name}_qsv"),
+        EncoderKind::Amf => format!("{name}_amf"),
+        EncoderKind::Software => match codec {
+            VideoCodec::H264 => "libx264".into(),
+            VideoCodec::Hevc => "libx265".into(),
+            VideoCodec::Av1 => "libaom-av1".into(),
+        },
+    });
     match encoder {
-        EncoderKind::X264 => {
+        EncoderKind::Software if codec == VideoCodec::Av1 => {
+            args.extend(["-cpu-used", "8", "-crf", "30", "-b:v", "0"].map(String::from));
+        }
+        EncoderKind::Software => {
             args.extend(["-preset", "veryfast", "-crf", "20"].map(String::from));
         }
         EncoderKind::Nvenc => {
@@ -187,9 +218,7 @@ fn common_prefix(args: &mut Vec<String>) {
 
 /// Builds the complete FFmpeg argument list (without the executable).
 ///
-/// Stream copy is used when no crop/resize (and no precise trim) is requested.
-/// Otherwise H.264 yuv420p is encoded with the chosen encoder, CRF 20 and the
-/// veryfast preset (or the closest hardware equivalent).
+/// Auto keeps the source on stream copy and uses H.264 when encoding.
 pub fn build_export_plan(
     request: &ExportRequest,
     meta: &ExportMeta,
@@ -214,10 +243,16 @@ pub fn build_export_plan(
         return Err("invalid_trim".into());
     }
     let clip_duration = end - start;
-    let has_trim = start > 0.0005 || end < meta.duration - 0.001;
-    let reencode = request.crop.is_some()
-        || request.resize.is_some()
-        || (request.precise_cut && has_trim);
+    let reencode = will_reencode(request, meta);
+    let codec = request.codec.unwrap_or(VideoCodec::H264);
+    let output_codec = if reencode {
+        codec.name()
+    } else {
+        meta.video_codec
+    };
+    if output_codec == "av1" && request.output_path.to_ascii_lowercase().ends_with(".mov") {
+        return Err("av1_mov".into());
+    }
 
     let mut args: Vec<String> = Vec::with_capacity(48);
     common_prefix(&mut args);
@@ -261,7 +296,7 @@ pub fn build_export_plan(
             args.push(filters.join(","));
         }
 
-        push_encoder_args(&mut args, encoder);
+        push_encoder_args(&mut args, codec, encoder);
         args.extend(["-pix_fmt", "yuv420p"].map(String::from));
         if request.audio && meta.has_audio {
             args.extend(["-c:a", "aac", "-b:a", "192k"].map(String::from));
@@ -294,7 +329,7 @@ pub fn build_export_plan(
 
 /// A tiny real encode used to verify that a hardware encoder works.
 /// It runs only when a re-encode export is requested.
-pub fn build_encoder_test_args(encoder: EncoderKind) -> Vec<String> {
+pub fn build_encoder_test_args(codec: VideoCodec, encoder: EncoderKind) -> Vec<String> {
     let mut args: Vec<String> = [
         "-hide_banner",
         "-loglevel",
@@ -310,7 +345,7 @@ pub fn build_encoder_test_args(encoder: EncoderKind) -> Vec<String> {
     ]
     .map(String::from)
     .to_vec();
-    push_encoder_args(&mut args, encoder);
+    push_encoder_args(&mut args, codec, encoder);
     args.extend(["-pix_fmt", "yuv420p", "-f", "null", "-"].map(String::from));
     args
 }
@@ -327,13 +362,15 @@ mod tests {
             end: 10.0,
             crop: None,
             resize: None,
+            codec: None,
             audio: true,
             precise_cut: false,
         }
     }
 
-    fn meta() -> ExportMeta {
+    fn meta() -> ExportMeta<'static> {
         ExportMeta {
+            video_codec: "h264",
             has_audio: true,
             duration: 10.0,
             display_width: 1920,
@@ -350,12 +387,53 @@ mod tests {
     }
 
     #[test]
+    fn codec_change_alone_encodes_with_the_selected_software_encoder() {
+        for (codec, source, encoder) in [
+            (VideoCodec::H264, "hevc", "libx264"),
+            (VideoCodec::Hevc, "h264", "libx265"),
+            (VideoCodec::Av1, "h264", "libaom-av1"),
+        ] {
+            let mut req = request();
+            req.codec = Some(codec);
+            let mut m = meta();
+            m.video_codec = source;
+            let plan = build_export_plan(&req, &m, EncoderKind::Software).unwrap();
+            assert_eq!(plan.stage, "encoding");
+            assert_eq!(value_after(&plan.args, "-c:v").as_deref(), Some(encoder));
+        }
+    }
+
+    #[test]
+    fn matching_codec_copies_until_an_edit_requires_encoding() {
+        let mut req = request();
+        req.codec = Some(VideoCodec::Hevc);
+        let mut m = meta();
+        m.video_codec = "hevc";
+        assert!(!will_reencode(&req, &m));
+        req.start = 1.0;
+        req.precise_cut = true;
+        let plan = build_export_plan(&req, &m, EncoderKind::Qsv).unwrap();
+        let probe = build_encoder_test_args(VideoCodec::Hevc, EncoderKind::Qsv);
+        assert_eq!(value_after(&plan.args, "-c:v").as_deref(), Some("hevc_qsv"));
+        assert_eq!(value_after(&probe, "-c:v"), value_after(&plan.args, "-c:v"));
+    }
+
+    #[test]
+    fn av1_rejects_mov_before_writing_output() {
+        let mut req = request();
+        req.codec = Some(VideoCodec::Av1);
+        req.output_path = "output.MOV".into();
+        let result = build_export_plan(&req, &meta(), EncoderKind::Software);
+        assert_eq!(result.unwrap_err(), "av1_mov");
+    }
+
+    #[test]
     fn trim_and_audio_removal_uses_stream_copy() {
         let mut req = request();
         req.start = 2.5;
         req.end = 8.0;
         req.audio = false;
-        let plan = build_export_plan(&req, &meta(), EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&req, &meta(), EncoderKind::Software).unwrap();
         assert_eq!(plan.stage, "copying");
         assert!(plan.args.contains(&"-c".to_string()));
         assert_eq!(value_after(&plan.args, "-c"), Some("copy".to_string()));
@@ -374,7 +452,7 @@ mod tests {
     fn audio_only_removal_is_copy_without_trim() {
         let mut req = request();
         req.audio = false;
-        let plan = build_export_plan(&req, &meta(), EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&req, &meta(), EncoderKind::Software).unwrap();
         assert_eq!(plan.stage, "copying");
         assert!(plan.args.contains(&"-an".to_string()));
         assert!(!plan.args.contains(&"-ss".to_string()));
@@ -384,7 +462,7 @@ mod tests {
     #[test]
     fn copy_keeps_audio_when_requested() {
         let req = request();
-        let plan = build_export_plan(&req, &meta(), EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&req, &meta(), EncoderKind::Software).unwrap();
         assert_eq!(plan.stage, "copying");
         assert!(plan.args.contains(&"0:a:0?".to_string()));
         assert!(!plan.args.contains(&"-an".to_string()));
@@ -394,7 +472,7 @@ mod tests {
     fn copy_omits_audio_map_when_source_has_no_audio() {
         let mut m = meta();
         m.has_audio = false;
-        let plan = build_export_plan(&request(), &m, EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&request(), &m, EncoderKind::Software).unwrap();
         assert_eq!(plan.stage, "copying");
         assert!(!plan.args.contains(&"0:a:0?".to_string()));
         assert!(plan.args.contains(&"-an".to_string()));
@@ -406,7 +484,7 @@ mod tests {
         req.start = 1.0;
         req.end = 4.0;
         req.precise_cut = true;
-        let plan = build_export_plan(&req, &meta(), EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&req, &meta(), EncoderKind::Software).unwrap();
         assert_eq!(plan.stage, "encoding");
         assert_eq!(value_after(&plan.args, "-c:v"), Some("libx264".to_string()));
         assert_eq!(value_after(&plan.args, "-preset"), Some("veryfast".to_string()));
@@ -422,9 +500,9 @@ mod tests {
     fn precise_cut_without_trim_stays_stream_copy() {
         let mut req = request();
         req.precise_cut = true;
-        let plan = build_export_plan(&req, &meta(), EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&req, &meta(), EncoderKind::Software).unwrap();
         assert_eq!(plan.stage, "copying");
-        assert!(!will_reencode(&req, 10.0));
+        assert!(!will_reencode(&req, &meta()));
     }
 
     #[test]
@@ -436,7 +514,7 @@ mod tests {
             width: 1280,
             height: 720,
         });
-        let plan = build_export_plan(&req, &meta(), EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&req, &meta(), EncoderKind::Software).unwrap();
         assert_eq!(plan.stage, "encoding");
         assert_eq!(
             value_after(&plan.args, "-vf"),
@@ -459,7 +537,7 @@ mod tests {
             width: 641,
             height: 361,
         });
-        let plan = build_export_plan(&req, &meta(), EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&req, &meta(), EncoderKind::Software).unwrap();
         assert_eq!(
             value_after(&plan.args, "-vf"),
             Some("crop=1278:718:2:4,scale=640:360:flags=lanczos,setsar=1".to_string())
@@ -476,7 +554,7 @@ mod tests {
             width: 100,
             height: 100,
         });
-        let plan = build_export_plan(&req, &meta(), EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&req, &meta(), EncoderKind::Software).unwrap();
         assert_eq!(
             value_after(&plan.args, "-vf"),
             Some("crop=20:10:1900:1070,setsar=1".to_string())
@@ -491,7 +569,7 @@ mod tests {
             height: 720,
         });
         req.audio = false;
-        let plan = build_export_plan(&req, &meta(), EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&req, &meta(), EncoderKind::Software).unwrap();
         assert_eq!(plan.stage, "encoding");
         assert_eq!(
             value_after(&plan.args, "-vf"),
@@ -533,7 +611,7 @@ mod tests {
             width: 640,
             height: 360,
         });
-        let plan = build_export_plan(&req, &meta(), EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&req, &meta(), EncoderKind::Software).unwrap();
         assert!(!plan.args.contains(&"+faststart".to_string()));
     }
 
@@ -542,7 +620,7 @@ mod tests {
         let mut req = request();
         req.start = 8.0;
         req.end = 99.0;
-        let plan = build_export_plan(&req, &meta(), EncoderKind::X264).unwrap();
+        let plan = build_export_plan(&req, &meta(), EncoderKind::Software).unwrap();
         assert_eq!(value_after(&plan.args, "-t"), Some("2".to_string()));
         assert_eq!(plan.duration, 2.0);
     }
@@ -552,14 +630,14 @@ mod tests {
         let mut req = request();
         req.start = 6.0;
         req.end = 5.0;
-        assert!(build_export_plan(&req, &meta(), EncoderKind::X264).is_err());
+        assert!(build_export_plan(&req, &meta(), EncoderKind::Software).is_err());
         req.start = -1.0;
-        assert!(build_export_plan(&req, &meta(), EncoderKind::X264).is_err());
+        assert!(build_export_plan(&req, &meta(), EncoderKind::Software).is_err());
     }
 
     #[test]
     fn encoder_test_args_are_a_real_tiny_encode() {
-        let args = build_encoder_test_args(EncoderKind::Nvenc);
+        let args = build_encoder_test_args(VideoCodec::H264, EncoderKind::Nvenc);
         assert!(args.contains(&"lavfi".to_string()));
         assert_eq!(value_after(&args, "-c:v"), Some("h264_nvenc".to_string()));
         assert!(args.windows(2).any(|w| w[0] == "-f" && w[1] == "null"));

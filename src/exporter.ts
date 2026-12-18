@@ -10,6 +10,7 @@ import {
   state,
   type AppState,
   type MediaInfo,
+  type VideoCodec,
 } from "./state";
 import { strings } from "./strings";
 
@@ -32,6 +33,7 @@ interface ExportRequest {
   end: number;
   crop: CropRequest | null;
   resize: ResizeRequest | null;
+  codec: VideoCodec | null;
   audio: boolean;
   preciseCut: boolean;
 }
@@ -58,7 +60,7 @@ export function requestedOutputPath(path: string): string {
   return (OUTPUT_EXTENSIONS as readonly string[]).includes(ext) ? path : `${path}.mp4`;
 }
 
-export async function chooseOutputPath(media: MediaInfo): Promise<string | null> {
+export async function chooseOutputPath(media: MediaInfo, codec: string): Promise<string | null> {
   const name = baseName(media.path);
   const dir = media.path.slice(0, Math.max(0, media.path.length - name.length));
   const defaultPath = `${dir}${fileStem(media.path)}${strings.defaultOutputSuffix}.mp4`;
@@ -68,7 +70,7 @@ export async function chooseOutputPath(media: MediaInfo): Promise<string | null>
     filters: [
       { name: strings.outputFilterMp4, extensions: ["mp4"] },
       { name: strings.outputFilterMkv, extensions: ["mkv"] },
-      { name: strings.outputFilterMov, extensions: ["mov"] },
+      ...(codec === "av1" ? [] : [{ name: strings.outputFilterMov, extensions: ["mov"] }]),
     ],
   });
   if (!selected) return null;
@@ -96,6 +98,7 @@ export function buildExportRequest(appState: AppState, outputPath: string): Expo
     end: roundMs(appState.trim.end),
     crop: cropRequest,
     resize: resizeRequest,
+    codec: appState.codec,
     audio: appState.audio && media.hasAudio,
     preciseCut: cropRequest === null && resizeRequest === null ? appState.preciseCut : false,
   };
