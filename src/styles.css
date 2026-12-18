@@ -905,6 +905,45 @@ input {
   padding-right: 2px;
 }
 
+/* Keep the native select's keyboard behavior while styling its open menu. */
+@supports (appearance: base-select) {
+  .controls select,
+  .controls select::picker(select) {
+    appearance: base-select;
+  }
+
+  .controls select::picker(select) {
+    padding: 4px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--input);
+    color: var(--text);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 35%);
+  }
+
+  .controls option {
+    padding: 6px 9px;
+    border-radius: 8px;
+    font: inherit;
+  }
+
+  .controls option::checkmark {
+    display: none;
+  }
+
+  .controls option:checked {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  .controls option:hover,
+  .controls option:focus-visible {
+    background: #273247;
+    color: #fff;
+    outline-offset: -2px;
+  }
+}
+
 .switch {
   display: inline-flex;
   align-items: center;
